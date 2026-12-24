@@ -2,7 +2,6 @@
 
 import importlib.util
 import os
-import tempfile
 import uuid
 from pathlib import Path
 
@@ -276,7 +275,7 @@ with st.sidebar:
             if st.button("🔄 Re-index website", key="reindex_btn"):
                 from rag.vector_store import get_vector_store
                 get_vector_store().delete_collection("website", _org_id)
-                _db.clear_knowledge_sources(_org_id)
+                _db.clear_website_sources(_org_id)
                 st.session_state.last_indexed_url = None
                 st.rerun()
         else:
@@ -393,11 +392,9 @@ if _audio and _audio.get("id") != st.session_state.last_audio_id:
     st.session_state.last_audio_id = _audio["id"]
     with st.spinner("Transcribing…"):
         _oc = OpenAI()
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as _tmp:
-            _tmp.write(_audio["bytes"])
-            _tmp_path = _tmp.name
-        with open(_tmp_path, "rb") as _f:
-            _transcript = _oc.audio.transcriptions.create(model="whisper-1", file=_f).text.strip()
+        _transcript = _oc.audio.transcriptions.create(
+            model="whisper-1", file=("audio.wav", _audio["bytes"])
+        ).text.strip()
     if _transcript and st.session_state.mode == "chat":
         st.session_state.messages.append({"role": "user", "content": _transcript})
         _resp = clarify(_transcript, st.session_state.messages[:-1], st.session_state.get("nonprofit_profile", {}))
@@ -572,11 +569,15 @@ elif st.session_state.mode == "result":
         with _q_cols[_i]:
             if st.button(_label, use_container_width=True):
                 with st.spinner(f"{_label}…"):
-                    _updated = apply_edit(
-                        st.session_state.editor_content,
-                        _instruction,
-                        original_query=result.get("original_query", ""),
-                    )
+                    try:
+                        _updated = apply_edit(
+                            st.session_state.editor_content,
+                            _instruction,
+                            original_query=result.get("original_query", ""),
+                        )
+                    except Exception as _exc:
+                        st.error(f"Could not apply the edit: {_exc}")
+                        st.stop()
                 st.session_state._pending_editor_content = _updated
                 st.rerun()
 
@@ -679,10 +680,14 @@ elif st.session_state.mode == "result":
     _edit_input = st.chat_input("Ask for changes…")
     if _edit_input:
         with st.spinner("Applying…"):
-            _updated = apply_edit(
-                st.session_state.editor_content,
-                _edit_input,
-                original_query=result.get("original_query", ""),
-            )
+            try:
+                _updated = apply_edit(
+                    st.session_state.editor_content,
+                    _edit_input,
+                    original_query=result.get("original_query", ""),
+                )
+            except Exception as _exc:
+                st.error(f"Could not apply the edit: {_exc}")
+                st.stop()
         st.session_state._pending_editor_content = _updated
         st.rerun()

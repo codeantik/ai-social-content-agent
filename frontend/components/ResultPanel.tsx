@@ -180,6 +180,9 @@ export function ResultPanel({ result, editorContent, onEditorContentChange, onSt
       {edit.isPending && (
         <p style={{ fontSize: 12, color: "var(--text-muted)" }}>Applying…</p>
       )}
+      {edit.isError && (
+        <p role="alert" style={{ fontSize: 12, color: "var(--danger)" }}>{edit.error.message}</p>
+      )}
 
       {/* Edit input */}
       <div style={{ display: "flex", gap: 8 }}>
@@ -187,7 +190,7 @@ export function ResultPanel({ result, editorContent, onEditorContentChange, onSt
           value={editInput}
           onChange={(e) => setEditInput(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && editInput.trim()) {
+            if (e.key === "Enter" && editInput.trim() && !edit.isPending) {
               edit.mutate(editInput.trim());
               setEditInput("");
             }
@@ -271,7 +274,7 @@ export function ResultPanel({ result, editorContent, onEditorContentChange, onSt
       )}
 
       {/* Publish */}
-      {(fbConnection.connected || (liConnection.connected && liOrgValid)) && (
+      {((fbConnection.connected && fbConnection.pages.length > 0) || (liConnection.connected && liOrgValid)) && (
         <div style={{
           borderRadius: 14, border: "1px solid var(--border)",
           background: "var(--surface)", backdropFilter: "blur(20px)", padding: 14,

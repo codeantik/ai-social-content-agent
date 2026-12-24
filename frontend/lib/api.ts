@@ -9,11 +9,18 @@ export type FacebookPage = { id: string; name: string; access_token: string };
 
 export type NonprofitProfile = Record<string, unknown>;
 
+// FastAPI errors look like {"detail": "..."}; show just the message.
+export async function toError(res: Response): Promise<Error> {
+  const body = await res.text();
+  try {
+    const { detail } = JSON.parse(body);
+    if (typeof detail === "string") return new Error(detail);
+  } catch {}
+  return new Error(`Request failed: ${res.status}`);
+}
+
 async function asJson<T>(res: Response): Promise<T> {
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(body || `Request failed: ${res.status}`);
-  }
+  if (!res.ok) throw await toError(res);
   return res.json() as Promise<T>;
 }
 

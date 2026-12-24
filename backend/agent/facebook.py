@@ -8,6 +8,16 @@ GRAPH_API = "https://graph.facebook.com/v21.0"
 SCOPES = "pages_manage_posts,pages_read_engagement"
 
 
+def _check(r: httpx.Response) -> None:
+    """Like raise_for_status(), whose message would expose the app secret/token in the URL."""
+    if not r.is_success:
+        try:
+            detail = r.json()
+        except Exception:
+            detail = r.text
+        raise Exception(f"Facebook {r.status_code}: {detail}")
+
+
 def get_auth_url(app_id: str, redirect_uri: str) -> str:
     return "https://www.facebook.com/v21.0/dialog/oauth?" + urlencode({
         "client_id": app_id,
@@ -21,7 +31,6 @@ def get_auth_url(app_id: str, redirect_uri: str) -> str:
 def exchange_code_for_token(
     code: str, app_id: str, app_secret: str, redirect_uri: str
 ) -> str:
-    print(f"DEBUG redirect_uri: '{redirect_uri}'")  # add this
     with httpx.Client(timeout=15) as c:
         r = c.get(f"{GRAPH_API}/oauth/access_token", params={
             "client_id": app_id,
@@ -29,9 +38,7 @@ def exchange_code_for_token(
             "redirect_uri": redirect_uri,
             "code": code,
         })
-        if r.status_code != 200:
-            print(f"Facebook error: {r.json()}")
-        r.raise_for_status()
+        _check(r)
         return r.json()["access_token"]
 
 
@@ -43,7 +50,7 @@ def get_long_lived_token(short_token: str, app_id: str, app_secret: str) -> Opti
             "client_secret": app_secret,
             "fb_exchange_token": short_token,
         })
-        r.raise_for_status()
+        _check(r)
         return r.json().get("access_token")
 
 
@@ -53,7 +60,7 @@ def get_pages(user_access_token: str) -> list:
             "access_token": user_access_token,
             "fields": "id,name,access_token",
         })
-        r.raise_for_status()
+        _check(r)
         return r.json().get("data", [])
 
 
@@ -75,12 +82,7 @@ def post_to_page(
                 data={"caption": message, "published": "true"},
                 files={"source": ("image.jpg", buf.getvalue(), "image/jpeg")},
             )
-            if not r.is_success:
-                try:
-                    detail = r.json()
-                except Exception:
-                    detail = r.text
-                raise Exception(f"Facebook {r.status_code}: {detail}")
+            _check(r)
             # Photos API returns {"id": photo_id, "post_id": "page_id_post_id"}.
             # We want post_id so the frontend can build a permalink.
             data = r.json()
@@ -91,11 +93,6 @@ def post_to_page(
                 params={"access_token": page_access_token},
                 data={"message": message},
             )
-            if not r.is_success:
-                try:
-                    detail = r.json()
-                except Exception:
-                    detail = r.text
-                raise Exception(f"Facebook {r.status_code}: {detail}")
+            _check(r)
             # Feed API returns {"id": "page_id_post_id"}
             return r.json().get("id", "")

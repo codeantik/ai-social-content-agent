@@ -1,16 +1,19 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import dynamic from "next/dynamic";
 import { useMutation } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { AnimatedBackground } from "@/components/AnimatedBackground";
-import { Sidebar } from "@/components/Sidebar";
 import { ChatPanel, GREETING } from "@/components/ChatPanel";
 import { ResultPanel } from "@/components/ResultPanel";
 import { clarify, type ChatMessage } from "@/lib/api";
 import { useGenerateStream } from "@/lib/useGenerateStream";
 import { getSessionId } from "@/lib/session";
 import type { FacebookConnection, GenerationResult, LinkedInConnection, Mode } from "@/lib/types";
+
+// Client-only: it renders saved logins from localStorage, which the server HTML can't match.
+const Sidebar = dynamic(() => import("@/components/Sidebar").then((m) => m.Sidebar), { ssr: false });
 
 const FB_STORAGE_KEY = "content-agent:fb-oauth";
 const LI_STORAGE_KEY = "content-agent:li-oauth";
@@ -54,14 +57,16 @@ export default function Home() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
   useEffect(() => {
+    // Fires only when crossing the breakpoint: a phone keyboard also resizes the
+    // window, and must not close the panel being typed in.
+    const query = window.matchMedia("(max-width: 767px)");
     function check() {
-      const mobile = window.innerWidth < 768;
-      setIsMobile(mobile);
-      if (mobile) setSidebarOpen(false);
+      setIsMobile(query.matches);
+      if (query.matches) setSidebarOpen(false);
     }
     check();
-    window.addEventListener("resize", check);
-    return () => window.removeEventListener("resize", check);
+    query.addEventListener("change", check);
+    return () => query.removeEventListener("change", check);
   }, []);
 
   const [generateImage, setGenerateImage] = useState(false);
@@ -69,6 +74,7 @@ export default function Home() {
 
   const [result, setResult] = useState<GenerationResult | null>(null);
   const [editorContent, setEditorContent] = useState("");
+  const [chatError, setChatError] = useState<string | null>(null);
 
   const [fbConnection, setFbConnection] = useState<FacebookConnection>(() => readFbConnectionFromStorage());
   const [liConnection, setLiConnection] = useState<LinkedInConnection>(() => readLiConnectionFromStorage());
@@ -104,11 +110,13 @@ export default function Home() {
   function handleSendMessage(text: string) {
     const next: ChatMessage[] = [...messages, { role: "user", content: text }];
     setMessages(next);
+    setChatError(null);
     clarifyMutation.mutate(next, {
       onSuccess: (data) => {
         setMessages((m) => [...m, { role: "assistant", content: data.response }]);
         if (data.ready) setChatReady(true);
       },
+      onError: (err) => setChatError(err.message),
     });
   }
 
@@ -121,13 +129,20 @@ export default function Home() {
     const originalQuery = userMessages[0]?.content ?? "";
     const clarificationContext = userMessages.map((m) => m.content).join("\n");
 
-    const final = await startGenerate({
-      brief: originalQuery,
-      sessionId,
-      generateImage,
-      summary: clarificationContext,
-      image: uploadedImage,
-    });
+    setChatError(null);
+    let final;
+    try {
+      final = await startGenerate({
+        brief: originalQuery,
+        sessionId,
+        generateImage,
+        summary: clarificationContext,
+        image: uploadedImage,
+      });
+    } catch (err) {
+      setChatError(err instanceof Error ? err.message : "Generation failed");
+      return;
+    }
 
     setResult({
       content: final.content,
@@ -310,13 +325,14 @@ export default function Home() {
               : { overflow: "hidden", flexShrink: 0 }
           }
         >
-          <div style={{ width: 300 }}>
+          <div style={{ width: 300, height: "100%" }}>
             <Sidebar
               generateImage={generateImage}
               onGenerateImageChange={setGenerateImage}
               uploadedImage={uploadedImage}
               onUploadedImageChange={setUploadedImage}
               onVoiceTranscript={handleVoiceTranscript}
+              voiceDisabled={mode !== "chat" || isStreaming || clarifyMutation.isPending}
               fbEnabled={fbEnabled}
               fbConnection={fbConnection}
               onFbSelectPage={handleFbSelectPage}
@@ -345,6 +361,7 @@ export default function Home() {
               isClarifying={clarifyMutation.isPending}
               isGenerating={isStreaming}
               progressLabel={progressLabel}
+              error={chatError}
             />
           ) : result ? (
             <ResultPanel

@@ -106,8 +106,5 @@ def apply_edit(content: str, instruction: str, original_query: str = "") -> str:
         )),
         HumanMessage(content=f"Content:\n{content}\n\nEdit request: {instruction}"),
     ]
-    try:
-        result = _get_llm().invoke(messages).content.strip()
-        return result or content
-    except Exception:
-        return content
+    result = _get_llm().invoke(messages).content.strip()
+    return result or content

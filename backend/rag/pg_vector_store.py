@@ -171,6 +171,8 @@ class PGVectorStoreProvider(VectorStoreProvider):
         score_threshold: float = 0.0,
     ) -> list[tuple[Document, float]]:
         community_id = self._resolve_community_id(org_id)
+        # Conversation chunks are stored under the singular source type
+        source_type = "conversation" if collection == "conversations" else collection
         vec = _vec_str(embed_query(query))
 
         with self._conn() as conn:
@@ -190,7 +192,7 @@ class PGVectorStoreProvider(VectorStoreProvider):
                      AND k."deletedAt" IS NULL
                    ORDER BY e.embedding <=> %s::vector
                    LIMIT %s''',
-                (vec, community_id, collection, vec, k * 3),
+                (vec, community_id, source_type, vec, k * 3),
             )
             rows = cur.fetchall()
             cur.close()

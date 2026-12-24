@@ -24,13 +24,16 @@ def linkedin_login() -> RedirectResponse:
 
 
 @router.get("/auth/linkedin/callback")
-def linkedin_callback(code: str, state: str = "") -> RedirectResponse:
+def linkedin_callback(code: str = "", error: str = "", error_description: str = "") -> RedirectResponse:
     try:
+        if not code:
+            raise Exception(error_description or error or "LinkedIn did not return a login code")
         token = exchange_code_for_token(code, _CLIENT_ID, _CLIENT_SECRET, _REDIRECT_URI)
         query = urlencode({"token": token})
     except Exception as exc:
         query = urlencode({"error": str(exc)})
-    return RedirectResponse(f"{_WEB_BASE_URL}/auth/linkedin?{query}")
+    # Fragment, not query string: keeps the token out of server and proxy logs
+    return RedirectResponse(f"{_WEB_BASE_URL}/auth/linkedin#{query}")
 
 
 class LinkedInPublishRequest(BaseModel):

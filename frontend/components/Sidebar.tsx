@@ -91,6 +91,7 @@ type Props = {
   uploadedImage: File | null;
   onUploadedImageChange: (f: File | null) => void;
   onVoiceTranscript: (text: string) => void;
+  voiceDisabled: boolean;
   fbEnabled: boolean;
   fbConnection: FacebookConnection;
   onFbSelectPage: (pageId: string) => void;
@@ -108,6 +109,7 @@ export function Sidebar({
   uploadedImage,
   onUploadedImageChange,
   onVoiceTranscript,
+  voiceDisabled,
   fbEnabled,
   fbConnection,
   onFbSelectPage,
@@ -122,8 +124,9 @@ export function Sidebar({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!uploadedImage) { setPreviewUrl(null); return; }
+    if (!uploadedImage) return;
     const url = URL.createObjectURL(uploadedImage);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- object URLs need create/revoke pairing
     setPreviewUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [uploadedImage]);
@@ -354,7 +357,7 @@ export function Sidebar({
         <p style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 8 }}>
           Record and it will be sent to chat automatically.
         </p>
-        <VoiceRecorder onTranscript={onVoiceTranscript} />
+        <VoiceRecorder onTranscript={onVoiceTranscript} disabled={voiceDisabled} />
       </SectionCard>
 
       {/* ── Facebook ────────────────────────────────────────────────────── */}

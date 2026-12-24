@@ -171,10 +171,11 @@ class DBStore:
                 ),
             )
 
-    def knowledge_exists(self, org_id: str) -> bool:
+    def website_indexed(self, org_id: str) -> bool:
         with self._conn() as conn:
             row = conn.execute(
-                "SELECT id FROM ai_knowledge_sources WHERE organization_id = ? LIMIT 1",
+                "SELECT id FROM ai_knowledge_sources"
+                " WHERE organization_id = ? AND source_type = 'website' LIMIT 1",
                 (org_id,),
             ).fetchone()
         return row is not None
@@ -187,10 +188,11 @@ class DBStore:
             ).fetchone()
         return row["c"] if row else 0
 
-    def clear_knowledge_sources(self, org_id: str) -> None:
+    def clear_website_sources(self, org_id: str) -> None:
         with self._conn() as conn:
             conn.execute(
-                "DELETE FROM ai_knowledge_sources WHERE organization_id = ?",
+                "DELETE FROM ai_knowledge_sources"
+                " WHERE organization_id = ? AND source_type = 'website'",
                 (org_id,),
             )
 

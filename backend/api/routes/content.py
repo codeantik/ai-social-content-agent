@@ -13,7 +13,7 @@ import queue
 import threading
 
 import anyio
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
@@ -58,7 +58,9 @@ async def content_generate(
 ):
     nonprofit_profile = {}
     if is_pg_configured() and community_id.strip().isdigit():
-        nonprofit_profile = fetch_nonprofit_profile(int(community_id.strip()))
+        nonprofit_profile = await anyio.to_thread.run_sync(
+            fetch_nonprofit_profile, int(community_id.strip())
+        )
 
     uploaded_bytes = await image.read() if image is not None else None
 
@@ -134,5 +136,9 @@ class EditResponse(BaseModel):
 
 @router.post("/content/edit", response_model=EditResponse)
 def content_edit(req: EditRequest) -> EditResponse:
-    updated = apply_edit(req.content, req.instruction, req.original_query)
+    try:
+        updated = apply_edit(req.content, req.instruction, req.original_query)
+    except Exception as exc:
+        print(f"[content_edit] {exc}")
+        raise HTTPException(status_code=502, detail="Could not apply the edit. Please try again.")
     return EditResponse(content=updated)

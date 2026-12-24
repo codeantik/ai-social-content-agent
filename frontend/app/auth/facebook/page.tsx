@@ -1,7 +1,7 @@
 "use client";
 
-import { Suspense, useEffect } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { Loader2 } from "lucide-react";
 
@@ -9,9 +9,9 @@ const FB_STORAGE_KEY = "content-agent:fb-oauth";
 
 function FacebookCallback() {
   const router = useRouter();
-  const params = useSearchParams();
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.hash.slice(1));
     const token = params.get("token");
     const pagesRaw = params.get("pages");
     const error = params.get("error");
@@ -22,7 +22,7 @@ function FacebookCallback() {
       localStorage.setItem(FB_STORAGE_KEY, JSON.stringify({ token, pages: pagesRaw ? JSON.parse(pagesRaw) : [] }));
     }
     router.replace("/");
-  }, [params, router]);
+  }, [router]);
 
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 10, padding: 24 }}>
@@ -35,9 +35,7 @@ function FacebookCallback() {
 export default function FacebookCallbackPage() {
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-      <Suspense>
-        <FacebookCallback />
-      </Suspense>
+      <FacebookCallback />
     </motion.div>
   );
 }

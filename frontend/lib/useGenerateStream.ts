@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
-import { API_BASE } from "./api";
+import { API_BASE, toError } from "./api";
 
 export type GenerateParams = {
   brief: string;
@@ -62,9 +62,7 @@ export function useGenerateStream() {
       body: form,
       signal: controller.signal,
     }).then(async (res) => {
-      if (!res.ok || !res.body) {
-        throw new Error(`Generation request failed: ${res.status}`);
-      }
+      if (!res.ok || !res.body) throw await toError(res);
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
@@ -82,18 +80,16 @@ export function useGenerateStream() {
             setProgressLabel(payload.label);
           } else if (evt.event === "error") {
             const payload = JSON.parse(evt.data) as { error: string };
-            setIsStreaming(false);
             throw new Error(payload.error);
           } else if (evt.event === "final") {
-            const payload = JSON.parse(evt.data) as GenerateFinal;
-            setIsStreaming(false);
-            setProgressLabel(null);
-            return payload;
+            return JSON.parse(evt.data) as GenerateFinal;
           }
         }
       }
-      setIsStreaming(false);
       throw new Error("Stream ended without a final event");
+    }).finally(() => {
+      setIsStreaming(false);
+      setProgressLabel(null);
     });
   }, []);
 

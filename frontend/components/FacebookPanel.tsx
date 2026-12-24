@@ -1,7 +1,7 @@
 "use client";
 
 import { motion, AnimatePresence } from "framer-motion";
-import { LogOut, ChevronDown, AlertCircle, CheckCircle } from "lucide-react";
+import { LogOut, ChevronDown, AlertCircle } from "lucide-react";
 import { facebookLoginUrl } from "@/lib/api";
 import type { FacebookConnection } from "@/lib/types";
 

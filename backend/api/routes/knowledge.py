@@ -35,7 +35,7 @@ class ReindexRequest(BaseModel):
 @router.post("/knowledge/reindex")
 def knowledge_reindex(req: ReindexRequest) -> dict:
     get_vector_store().delete_collection("website", req.org_id)
-    get_db_store().clear_knowledge_sources(req.org_id)
+    get_db_store().clear_website_sources(req.org_id)
     return {"ok": True}
 
 
@@ -44,11 +44,11 @@ class UploadResponse(BaseModel):
 
 
 @router.post("/knowledge/upload", response_model=UploadResponse)
-async def knowledge_upload(
+def knowledge_upload(
     org_id: str = Form(...),
     file: UploadFile = File(...),
 ) -> UploadResponse:
-    data = await file.read()
+    data = file.file.read()
     if file.content_type == "application/pdf":
         text = extract_pdf_text(data)
     else:
