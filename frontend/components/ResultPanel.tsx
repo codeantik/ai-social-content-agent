@@ -2,37 +2,23 @@
 
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { motion, AnimatePresence } from "framer-motion";
-import {
-  RotateCcw, Scissors, Hash, Briefcase, Smile, Send, Copy, Check,
-  ChevronDown, ChevronUp, Image as ImageIcon,
-} from "lucide-react";
+import { Check, Copy, RotateCcw } from "lucide-react";
+import { editContent, facebookLoginUrl, linkedinLoginUrl, publishToFacebook, publishToLinkedIn } from "@/lib/api";
+import type { FacebookConnection, GenerationResult, LinkedInConnection, Platform } from "@/lib/types";
+import { BrandIcon } from "./BrandIcon";
+import { PostPreview } from "./PostPreview";
 
-function FbIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <rect width="24" height="24" rx="5" fill="#f43f5e" />
-      <path d="M16.5 8H14a1 1 0 0 0-1 1v2h3.5l-.5 3H13v7h-3v-7H8v-3h2V9a4 4 0 0 1 4-4h2.5v3Z" fill="white" />
-    </svg>
-  );
-}
-
-function LiIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <rect width="24" height="24" rx="5" fill="#a855f7" />
-      <path d="M7 9.5h2.5V17H7V9.5ZM8.25 8.5a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5ZM17 17h-2.5v-3.5c0-1-.4-1.5-1.2-1.5-.8 0-1.3.6-1.3 1.5V17H9.5V9.5H12v1c.4-.7 1.2-1.2 2.2-1.2 1.8 0 2.8 1.2 2.8 3.3V17Z" fill="white" />
-    </svg>
-  );
-}
-import { editContent, publishToFacebook, publishToLinkedIn } from "@/lib/api";
-import type { FacebookConnection, GenerationResult, LinkedInConnection } from "@/lib/types";
+const PLATFORMS: { id: Platform; name: string; limit: number }[] = [
+  { id: "linkedin", name: "LinkedIn", limit: 3000 },
+  { id: "facebook", name: "Facebook", limit: 63206 },
+  { id: "instagram", name: "Instagram", limit: 2200 },
+];
 
 const QUICK_ACTIONS = [
-  { label: "Shorter", icon: <Scissors size={13} />, instruction: "Make it concisely shorter; remove filler words" },
-  { label: "Hashtags", icon: <Hash size={13} />, instruction: "Add 3–5 relevant hashtags at the end" },
-  { label: "Formal", icon: <Briefcase size={13} />, instruction: "Rewrite in a more professional, formal tone" },
-  { label: "Casual", icon: <Smile size={13} />, instruction: "Rewrite in a friendlier, more casual tone" },
+  { label: "Shorter", instruction: "Make it concisely shorter; remove filler words" },
+  { label: "Add hashtags", instruction: "Add 3–5 relevant hashtags at the end" },
+  { label: "More formal", instruction: "Rewrite in a more professional, formal tone" },
+  { label: "More casual", instruction: "Rewrite in a friendlier, more casual tone" },
 ];
 
 type Props = {
@@ -40,15 +26,29 @@ type Props = {
   editorContent: string;
   onEditorContentChange: (v: string) => void;
   onStartOver: () => void;
+  fbEnabled: boolean;
   fbConnection: FacebookConnection;
+  onFbSelectPage: (pageId: string) => void;
+  onFbDisconnect: () => void;
+  liEnabled: boolean;
   liConnection: LinkedInConnection;
+  onLiOrgIdChange: (orgId: string) => void;
+  onLiDisconnect: () => void;
 };
 
-export function ResultPanel({ result, editorContent, onEditorContentChange, onStartOver, fbConnection, liConnection }: Props) {
+export function ResultPanel({
+  result, editorContent, onEditorContentChange, onStartOver,
+  fbEnabled, fbConnection, onFbSelectPage, onFbDisconnect,
+  liEnabled, liConnection, onLiOrgIdChange, onLiDisconnect,
+}: Props) {
+  const [platform, setPlatform] = useState<Platform>(result.platform);
   const [editInput, setEditInput] = useState("");
   const [copied, setCopied] = useState(false);
-  const [showSources, setShowSources] = useState(false);
-  const [publishMsg, setPublishMsg] = useState<{ kind: "fb" | "li"; text: string; url?: string; ok: boolean } | null>(null);
+
+  const { name, limit } = PLATFORMS.find((p) => p.id === platform)!;
+  const overLimit = editorContent.length > limit;
+  const page = fbConnection.pages.find((p) => p.id === fbConnection.selectedPageId) ?? fbConnection.pages[0];
+  const liOrgValid = /^\d+$/.test(liConnection.orgId.trim());
 
   const edit = useMutation({
     mutationFn: (instruction: string) => editContent(editorContent, instruction, result.originalQuery),
@@ -56,37 +56,32 @@ export function ResultPanel({ result, editorContent, onEditorContentChange, onSt
   });
 
   const fbPublish = useMutation({
-    mutationFn: () => {
-      const page = fbConnection.pages.find((p) => p.id === fbConnection.selectedPageId) ?? fbConnection.pages[0];
+    mutationFn: async () => {
       if (!page) throw new Error("No Facebook page selected");
-      return publishToFacebook({ page_id: page.id, page_access_token: page.access_token, content: editorContent, image_base64: result.imageBase64 });
-    },
-    onSuccess: (data) => {
+      const { post_id } = await publishToFacebook({ page_id: page.id, page_access_token: page.access_token, content: editorContent, image_base64: result.imageBase64 });
       // post_id is always "page_id_post_id"; split on first _ only
-      const idx = data.post_id.indexOf("_");
-      const url = idx !== -1
-        ? `https://www.facebook.com/permalink.php?story_fbid=${data.post_id.slice(idx + 1)}&id=${data.post_id.slice(0, idx)}`
+      const idx = post_id.indexOf("_");
+      return idx !== -1
+        ? `https://www.facebook.com/permalink.php?story_fbid=${post_id.slice(idx + 1)}&id=${post_id.slice(0, idx)}`
         : "https://www.facebook.com/";
-      setPublishMsg({ kind: "fb", text: "Posted to Facebook", url, ok: true });
     },
-    onError: (err) => setPublishMsg({ kind: "fb", text: err instanceof Error ? err.message : "Failed", ok: false }),
   });
 
   const liPublish = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       if (!liConnection.token) throw new Error("Not connected to LinkedIn");
-      return publishToLinkedIn({ org_urn: `urn:li:organization:${liConnection.orgId.trim()}`, access_token: liConnection.token, content: editorContent, image_base64: result.imageBase64 });
+      const { post_urn } = await publishToLinkedIn({ org_urn: `urn:li:organization:${liConnection.orgId.trim()}`, access_token: liConnection.token, content: editorContent, image_base64: result.imageBase64 });
+      return post_urn ? `https://www.linkedin.com/feed/update/${post_urn}/` : "https://www.linkedin.com/";
     },
-    onSuccess: (data) => {
-      const url = data.post_urn
-        ? `https://www.linkedin.com/feed/update/${data.post_urn}/`
-        : "https://www.linkedin.com/";
-      setPublishMsg({ kind: "li", text: "Posted to LinkedIn", url, ok: true });
-    },
-    onError: (err) => setPublishMsg({ kind: "li", text: err instanceof Error ? err.message : "Failed", ok: false }),
   });
 
-  const liOrgValid = /^\d+$/.test(liConnection.orgId.trim());
+  // Instagram has no publishing API here, so it only offers Copy.
+  const account =
+    platform === "facebook" && fbEnabled
+      ? { connected: fbConnection.connected, error: fbConnection.error, loginUrl: facebookLoginUrl(), ready: !!page, publish: fbPublish, disconnect: onFbDisconnect }
+      : platform === "linkedin" && liEnabled
+        ? { connected: liConnection.connected, error: liConnection.error, loginUrl: linkedinLoginUrl(), ready: liOrgValid, publish: liPublish, disconnect: onLiDisconnect }
+        : null;
 
   function copy() {
     navigator.clipboard.writeText(editorContent).then(() => {
@@ -95,266 +90,158 @@ export function ResultPanel({ result, editorContent, onEditorContentChange, onSt
     });
   }
 
+  function submitEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editInput.trim() || edit.isPending) return;
+    edit.mutate(editInput.trim());
+    setEditInput("");
+  }
+
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4 }}
-      style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 800, margin: "0 auto" }}
-    >
-      {/* Header row */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <h2 style={{ fontSize: 18, fontWeight: 700, letterSpacing: "-0.02em" }}>
-          Generated Content
-        </h2>
-        <motion.button
-          type="button"
-          onClick={onStartOver}
-          whileHover={{ scale: 1.03 }}
-          whileTap={{ scale: 0.97 }}
-          style={{
-            display: "flex", alignItems: "center", gap: 6,
-            padding: "7px 14px", borderRadius: 10,
-            background: "var(--surface)", border: "1px solid var(--border)",
-            color: "var(--text-muted)", cursor: "pointer", fontSize: 13,
-          }}
-        >
-          <RotateCcw size={13} />
-          Start Over
-        </motion.button>
-      </div>
-
-      {/* Textarea */}
-      <div style={{ position: "relative" }}>
-        <textarea
-          value={editorContent}
-          onChange={(e) => onEditorContentChange(e.target.value)}
-          className="input"
-          style={{
-            width: "100%", minHeight: 300, padding: "16px",
-            borderRadius: 14, fontSize: 14, lineHeight: 1.65,
-            resize: "vertical", fontFamily: "var(--font-geist-sans)",
-          }}
-        />
-        <button
-          type="button"
-          onClick={copy}
-          style={{
-            position: "absolute", top: 10, right: 10,
-            display: "flex", alignItems: "center", gap: 5,
-            padding: "5px 10px", borderRadius: 7,
-            background: "var(--surface)", border: "1px solid var(--border)",
-            color: copied ? "var(--success)" : "var(--text-muted)",
-            cursor: "pointer", fontSize: 12, transition: "all 0.2s",
-          }}
-        >
-          {copied ? <Check size={12} /> : <Copy size={12} />}
-          {copied ? "Copied" : "Copy"}
+    <>
+      <div className="sticky top-0 z-10 -mx-4 mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-line bg-canvas px-4 py-3 sm:-mx-6 sm:px-6">
+        <button type="button" onClick={onStartOver} className="btn">
+          <RotateCcw size={16} aria-hidden="true" /> Start over
         </button>
-      </div>
-
-      {/* Quick actions */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 8 }}>
-        {QUICK_ACTIONS.map(({ label, icon, instruction }) => (
-          <motion.button
-            key={label}
-            type="button"
-            disabled={edit.isPending}
-            onClick={() => edit.mutate(instruction)}
-            whileHover={{ scale: 1.03, borderColor: "rgba(244,63,94,0.45)" }}
-            whileTap={{ scale: 0.97 }}
-            style={{
-              display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
-              padding: "8px 10px", borderRadius: 9,
-              background: "var(--surface)", border: "1px solid var(--border)",
-              color: "var(--text-muted)", cursor: edit.isPending ? "not-allowed" : "pointer",
-              fontSize: 12, fontWeight: 500,
-              opacity: edit.isPending ? 0.5 : 1, transition: "all 0.15s",
-            }}
-          >
-            {icon}
-            {label}
-          </motion.button>
-        ))}
-      </div>
-      {edit.isPending && (
-        <p style={{ fontSize: 12, color: "var(--text-muted)" }}>Applying…</p>
-      )}
-      {edit.isError && (
-        <p role="alert" style={{ fontSize: 12, color: "var(--danger)" }}>{edit.error.message}</p>
-      )}
-
-      {/* Edit input */}
-      <div style={{ display: "flex", gap: 8 }}>
-        <input
-          value={editInput}
-          onChange={(e) => setEditInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && editInput.trim() && !edit.isPending) {
-              edit.mutate(editInput.trim());
-              setEditInput("");
-            }
-          }}
-          placeholder="Ask for any changes…"
-          className="input"
-          style={{ flex: 1, padding: "11px 14px", borderRadius: 10, fontSize: 13 }}
-        />
-        <motion.button
-          type="button"
-          onClick={() => { if (editInput.trim()) { edit.mutate(editInput.trim()); setEditInput(""); } }}
-          disabled={!editInput.trim() || edit.isPending}
-          whileHover={{ scale: 1.03 }}
-          whileTap={{ scale: 0.97 }}
-          style={{
-            padding: "11px 16px", borderRadius: 10,
-            background: "linear-gradient(135deg,#f43f5e,#a855f7)",
-            border: "none", color: "white", cursor: "pointer",
-            opacity: (!editInput.trim() || edit.isPending) ? 0.4 : 1, transition: "opacity 0.2s",
-          }}
-        >
-          <Send size={14} />
-        </motion.button>
-      </div>
-
-      {/* Image */}
-      {result.hasImage && (
-        <div style={{
-          borderRadius: 14, border: "1px solid var(--border)",
-          background: "var(--surface)", padding: 14, backdropFilter: "blur(20px)",
-        }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10, color: "var(--text-muted)", fontSize: 13 }}>
-            <ImageIcon size={14} />
-            {result.imageUploaded ? "Your Image" : "Generated Image"}
-          </div>
-          {result.imageBase64 ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={`data:image/png;base64,${result.imageBase64}`}
-              alt="Generated"
-              style={{ maxWidth: "100%", borderRadius: 10, border: "1px solid var(--border)" }}
-            />
-          ) : result.imageError ? (
-            <p style={{ fontSize: 13, color: "var(--danger)" }}>Image failed: {result.imageError}</p>
-          ) : (
-            <p style={{ fontSize: 13, color: "var(--text-muted)" }}>Image not available.</p>
-          )}
-        </div>
-      )}
-
-      {/* Sources */}
-      {result.retrievalSources.length > 0 && (
-        <div style={{ borderRadius: 12, border: "1px solid var(--border)", background: "var(--surface)", overflow: "hidden" }}>
-          <button
-            type="button"
-            onClick={() => setShowSources((v) => !v)}
-            style={{
-              width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between",
-              padding: "12px 14px", background: "transparent", border: "none",
-              color: "var(--text-muted)", cursor: "pointer", fontSize: 13,
-            }}
-          >
-            Sources used ({result.retrievalSources.length})
-            {showSources ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={copy} className={`btn ${account ? "" : "btn-primary"}`}>
+            {copied ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
+            <span aria-live="polite">{copied ? "Copied" : "Copy text"}</span>
           </button>
-          <AnimatePresence>
-            {showSources && (
-              <motion.ul
-                initial={{ height: 0 }}
-                animate={{ height: "auto" }}
-                exit={{ height: 0 }}
-                style={{ overflow: "hidden", listStyle: "disc", padding: "0 14px 12px 28px", margin: 0 }}
-              >
-                {result.retrievalSources.map((src, i) => (
-                  <li key={i} style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>{src}</li>
-                ))}
-              </motion.ul>
-            )}
-          </AnimatePresence>
+          {account && (account.connected ? (
+            <button
+              type="button"
+              onClick={() => account.publish.mutate()}
+              disabled={!account.ready || overLimit || !editorContent.trim() || account.publish.isPending || edit.isPending}
+              className="btn btn-primary"
+            >
+              {account.publish.isPending ? "Publishing…" : `Publish to ${name}`}
+            </button>
+          ) : (
+            // New tab, so the draft here survives the login
+            <a href={account.loginUrl} target="_blank" rel="noopener" className="btn btn-primary">Connect {name}</a>
+          ))}
         </div>
-      )}
+      </div>
 
-      {/* Publish */}
-      {((fbConnection.connected && fbConnection.pages.length > 0) || (liConnection.connected && liOrgValid)) && (
-        <div style={{
-          borderRadius: 14, border: "1px solid var(--border)",
-          background: "var(--surface)", backdropFilter: "blur(20px)", padding: 14,
-        }}>
-          <p style={{ fontSize: 12, fontWeight: 600, color: "var(--text-muted)", marginBottom: 10 }}>
-            PUBLISH
-          </p>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            {fbConnection.connected && fbConnection.pages.length > 0 && (
-              <motion.button
-                type="button"
-                onClick={() => fbPublish.mutate()}
-                disabled={fbPublish.isPending}
-                whileHover={{ scale: 1.02, boxShadow: "0 0 16px rgba(244,63,94,0.22)", backgroundColor: "rgba(244,63,94,0.18)", borderColor: "rgba(244,63,94,0.55)" }}
-                whileTap={{ scale: 0.97 }}
-                style={{
-                  display: "flex", alignItems: "center", gap: 7,
-                  padding: "9px 16px", borderRadius: 10,
-                  background: "rgba(244,63,94,0.10)", border: "1px solid rgba(244,63,94,0.30)",
-                  color: "#fecdd3", cursor: fbPublish.isPending ? "not-allowed" : "pointer",
-                  fontSize: 13, fontWeight: 500, transition: "all 0.2s",
-                  opacity: fbPublish.isPending ? 0.6 : 1,
-                }}
-              >
-                <FbIcon />
-                {fbPublish.isPending ? "Publishing…" : "Post to Facebook"}
-              </motion.button>
-            )}
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <section aria-labelledby="editor-heading" className="flex min-w-0 flex-col gap-3">
+          <div className="flex min-h-10 items-center justify-between gap-3">
+            <h2 id="editor-heading" className="font-semibold">Your post</h2>
+            <span className={`text-sm tabular-nums ${overLimit ? "text-danger" : "text-muted"}`}>
+              {editorContent.length.toLocaleString("en")} / {limit.toLocaleString("en")}
+              {overLimit && ` — too long for ${name}`}
+            </span>
+          </div>
+          <textarea
+            value={editorContent}
+            onChange={(e) => onEditorContentChange(e.target.value)}
+            readOnly={edit.isPending}
+            aria-labelledby="editor-heading"
+            className="input min-h-72 resize-y leading-relaxed"
+          />
+          <div className="flex flex-wrap gap-2">
+            {QUICK_ACTIONS.map(({ label, instruction }) => (
+              <button key={label} type="button" disabled={edit.isPending} onClick={() => edit.mutate(instruction)} className="btn">
+                {label}
+              </button>
+            ))}
+          </div>
+          <form onSubmit={submitEdit} className="flex gap-2">
+            <input
+              value={editInput}
+              onChange={(e) => setEditInput(e.target.value)}
+              aria-label="Ask for a change"
+              placeholder="Ask for a change…"
+              className="input min-w-0"
+            />
+            <button type="submit" disabled={!editInput.trim() || edit.isPending} className="btn">Apply</button>
+          </form>
+          <p aria-live="polite" className="text-sm text-muted">{edit.isPending && "Applying your change…"}</p>
+          {edit.isError && <p role="alert" className="text-sm text-danger">{edit.error.message}</p>}
 
-            {liConnection.connected && liOrgValid && (
-              <motion.button
+          {result.retrievalSources.length > 0 && (
+            <details className="rounded-lg border border-line bg-surface px-4 py-3 text-sm">
+              <summary className="cursor-pointer">Sources used ({result.retrievalSources.length})</summary>
+              <ul className="mt-2 list-disc space-y-1 pl-5 break-words text-muted">
+                {result.retrievalSources.map((src) => <li key={src}>{src}</li>)}
+              </ul>
+            </details>
+          )}
+        </section>
+
+        <section aria-label="Preview" className="flex min-w-0 flex-col gap-3">
+          <div role="group" aria-label="Preview platform" className="flex min-h-10 gap-1 border-b border-line">
+            {PLATFORMS.map((p) => (
+              <button
+                key={p.id}
                 type="button"
-                onClick={() => liPublish.mutate()}
-                disabled={liPublish.isPending}
-                whileHover={{ scale: 1.02, boxShadow: "0 0 16px rgba(168,85,247,0.22)", backgroundColor: "rgba(168,85,247,0.18)", borderColor: "rgba(168,85,247,0.55)" }}
-                whileTap={{ scale: 0.97 }}
-                style={{
-                  display: "flex", alignItems: "center", gap: 7,
-                  padding: "9px 16px", borderRadius: 10,
-                  background: "rgba(168,85,247,0.10)", border: "1px solid rgba(168,85,247,0.28)",
-                  color: "#e9d5ff", cursor: liPublish.isPending ? "not-allowed" : "pointer",
-                  fontSize: 13, fontWeight: 500, transition: "all 0.2s",
-                  opacity: liPublish.isPending ? 0.6 : 1,
-                }}
+                aria-pressed={platform === p.id}
+                onClick={() => setPlatform(p.id)}
+                className={`-mb-px flex cursor-pointer items-center gap-1.5 border-b-2 px-2 text-sm font-medium sm:px-3 ${
+                  platform === p.id ? "border-accent text-accent" : "border-transparent text-muted hover:text-ink"
+                }`}
               >
-                <LiIcon />
-                {liPublish.isPending ? "Publishing…" : "Post to LinkedIn"}
-              </motion.button>
-            )}
+                <BrandIcon platform={p.id} /> {p.name}
+              </button>
+            ))}
           </div>
 
-          {publishMsg && (
-            <motion.div
-              initial={{ opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              style={{
-                marginTop: 10, fontSize: 12,
-                color: publishMsg.ok ? "var(--success)" : "var(--danger)",
-                display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap",
-              }}
-            >
-              {publishMsg.ok ? "✓" : "✕"}{" "}{publishMsg.text}
-              {publishMsg.ok && publishMsg.url && (
-                <a
-                  href={publishMsg.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{
-                    color: "inherit", textDecoration: "underline",
-                    textUnderlineOffset: 2, opacity: 0.85,
-                    wordBreak: "break-all",
-                  }}
-                >
-                  View post →
-                </a>
-              )}
-            </motion.div>
+          {account?.error && <p role="alert" className="text-sm text-danger">{account.error}</p>}
+          {account?.publish.isError && <p role="alert" className="text-sm text-danger">{account.publish.error.message}</p>}
+          {account?.publish.isSuccess && (
+            <p role="status" className="text-sm text-success">
+              Posted to {name}.{" "}
+              <a href={account.publish.data} target="_blank" rel="noopener noreferrer" className="underline">View post</a>
+            </p>
           )}
-        </div>
-      )}
-    </motion.div>
+
+          {account?.connected && (
+            <div className="flex flex-wrap items-end gap-3 rounded-lg border border-line bg-surface p-4">
+              {platform === "facebook" ? (
+                page ? (
+                  <label className="min-w-0 flex-1 text-sm">
+                    Publish to page
+                    <select value={page.id} onChange={(e) => onFbSelectPage(e.target.value)} className="input mt-1">
+                      {fbConnection.pages.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </select>
+                  </label>
+                ) : <p className="flex-1 text-sm">This account has no Facebook pages.</p>
+              ) : (
+                <label className="min-w-0 flex-1 text-sm">
+                  LinkedIn organisation ID (numbers only)
+                  <input
+                    value={liConnection.orgId}
+                    onChange={(e) => onLiOrgIdChange(e.target.value)}
+                    inputMode="numeric"
+                    placeholder="e.g. 12345678"
+                    className="input mt-1"
+                  />
+                </label>
+              )}
+              <button type="button" onClick={account.disconnect} className="btn">Disconnect</button>
+            </div>
+          )}
+
+          {result.imageError && (
+            <p role="alert" className="text-sm text-danger">
+              {result.imageBase64 ? "Your image could not be resized, so the original is used." : "The image could not be created."}
+            </p>
+          )}
+
+          <PostPreview
+            key={platform}
+            platform={platform}
+            author={(platform === "facebook" && fbConnection.connected && page?.name) || "Your organisation"}
+            content={editorContent}
+            imageBase64={result.imageBase64}
+          />
+          <p className="text-sm text-muted">
+            Approximate preview.
+            {!account && ` To publish on ${name}, copy the text and post it there.`}
+          </p>
+        </section>
+      </div>
+    </>
   );
 }

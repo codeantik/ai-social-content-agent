@@ -2,14 +2,15 @@ import type { FacebookPage } from "./api";
 
 export type Mode = "chat" | "result";
 
+export type Platform = "linkedin" | "facebook" | "instagram";
+
 export type GenerationResult = {
   content: string;
   retrievalSources: string[];
   imageBase64: string | null;
   imageError: string | null;
   originalQuery: string;
-  hasImage: boolean;
-  imageUploaded: boolean;
+  platform: Platform;
 };
 
 export type FacebookConnection = {

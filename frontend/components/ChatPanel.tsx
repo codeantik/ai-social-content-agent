@@ -1,24 +1,27 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { Send, Zap, Bot, User } from "lucide-react";
+import { Send } from "lucide-react";
 import type { ChatMessage } from "@/lib/api";
+import { VoiceRecorder } from "./VoiceRecorder";
 
-const GREETING: ChatMessage = {
+export const GREETING: ChatMessage = {
   role: "assistant",
   content:
-    "Hi! I'm your content creation assistant. Tell me what you'd like to post — " +
-    "a LinkedIn post, Facebook post, or Instagram caption. " +
-    "I'll ask a question if I need more details, or click Generate Now to go straight away.",
+    "Hi! Tell me what you'd like to post on LinkedIn, Facebook or Instagram. " +
+    "I'll ask a question if I need more details, or you can generate it straight away.",
 };
 
-export { GREETING };
+const EXAMPLES = [
+  "Thank our volunteers on LinkedIn",
+  "Announce a weekend food drive on Facebook",
+  "Share a student success story on Instagram",
+  "Invite companies to partner with us on LinkedIn",
+];
 
 type Props = {
   messages: ChatMessage[];
   onSendMessage: (text: string) => void;
-  chatReady: boolean;
   onGenerate: () => void;
   isClarifying: boolean;
   isGenerating: boolean;
@@ -26,221 +29,75 @@ type Props = {
   error: string | null;
 };
 
-export function ChatPanel({
-  messages,
-  onSendMessage,
-  chatReady,
-  onGenerate,
-  isClarifying,
-  isGenerating,
-  progressLabel,
-  error,
-}: Props) {
+export function ChatPanel({ messages, onSendMessage, onGenerate, isClarifying, isGenerating, progressLabel, error }: Props) {
   const [input, setInput] = useState("");
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const logRef = useRef<HTMLDivElement>(null);
   const hasUserMessage = messages.some((m) => m.role === "user");
+  const busy = isClarifying || isGenerating;
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
   }, [messages, isClarifying]);
 
-  function submit() {
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
     const text = input.trim();
-    if (!text || isClarifying || isGenerating) return;
+    if (!text || busy) return;
     setInput("");
     onSendMessage(text);
   }
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4 }}
-      style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 780, margin: "0 auto" }}
-    >
-      {/* Chat history */}
-      <div
-        style={{
-          minHeight: 360,
-          maxHeight: "calc(100vh - 320px)",
-          overflowY: "auto",
-          borderRadius: 16,
-          border: "1px solid var(--border)",
-          background: "rgba(7,7,15,0.5)",
-          backdropFilter: "blur(20px)",
-          padding: "20px 16px",
-          display: "flex",
-          flexDirection: "column",
-          gap: 12,
-        }}
-      >
-        <AnimatePresence initial={false}>
-          {messages.map((m, i) => (
-            <motion.div
-              key={i}
-              initial={{ opacity: 0, y: 10, scale: 0.97 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              transition={{ duration: 0.25 }}
-              style={{
-                display: "flex",
-                alignItems: "flex-start",
-                gap: 8,
-                flexDirection: m.role === "user" ? "row-reverse" : "row",
-              }}
-            >
-              {/* Avatar */}
-              <div
-                style={{
-                  width: 28, height: 28, borderRadius: 8, flexShrink: 0,
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  background: m.role === "user"
-                    ? "linear-gradient(135deg,#f43f5e,#a855f7)"
-                    : "rgba(255,255,255,0.07)",
-                  border: "1px solid var(--border)",
-                }}
-              >
-                {m.role === "user"
-                  ? <User size={13} color="white" />
-                  : <Bot size={13} color="#fda4af" />
-                }
-              </div>
-
-              {/* Bubble */}
-              <div
-                style={{
-                  maxWidth: "78%",
-                  borderRadius: m.role === "user" ? "14px 4px 14px 14px" : "4px 14px 14px 14px",
-                  padding: "10px 14px",
-                  fontSize: 14,
-                  lineHeight: 1.55,
-                  whiteSpace: "pre-wrap",
-                  wordBreak: "break-word",
-                  background: m.role === "user"
-                    ? "linear-gradient(135deg, rgba(244,63,94,0.28), rgba(168,85,247,0.28))"
-                    : "rgba(255,255,255,0.05)",
-                  border: "1px solid",
-                  borderColor: m.role === "user"
-                    ? "rgba(244,63,94,0.28)"
-                    : "var(--border)",
-                  color: "var(--text)",
-                }}
-              >
-                {m.content}
-              </div>
-            </motion.div>
-          ))}
-        </AnimatePresence>
-
-        {isClarifying && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            style={{ display: "flex", alignItems: "center", gap: 8 }}
+    <section aria-label="Describe your post" className="flex min-w-0 flex-col rounded-xl border border-line bg-surface">
+      <div ref={logRef} role="log" className="flex max-h-[calc(100dvh-20rem)] min-h-72 flex-1 flex-col gap-3 overflow-y-auto p-4 sm:p-6">
+        {messages.map((m, i) => (
+          <p
+            key={i}
+            className={`max-w-[85%] rounded-lg px-4 py-2.5 text-[15px] leading-relaxed break-words whitespace-pre-wrap ${
+              m.role === "user" ? "self-end bg-accent text-white" : "self-start bg-canvas"
+            }`}
           >
-            <div style={{
-              width: 28, height: 28, borderRadius: 8,
-              display: "flex", alignItems: "center", justifyContent: "center",
-              background: "rgba(255,255,255,0.07)", border: "1px solid var(--border)",
-            }}>
-              <Bot size={13} color="#fda4af" />
-            </div>
-            <div style={{
-              background: "rgba(255,255,255,0.05)", border: "1px solid var(--border)",
-              borderRadius: "4px 14px 14px 14px", padding: "10px 16px",
-              display: "flex", gap: 4, alignItems: "center",
-            }}>
-              {[0, 0.15, 0.3].map((delay, i) => (
-                <motion.span
-                  key={i}
-                  style={{ width: 6, height: 6, borderRadius: "50%", background: "#fda4af", display: "block" }}
-                  animate={{ opacity: [0.3, 1, 0.3], y: [0, -4, 0] }}
-                  transition={{ duration: 1, repeat: Infinity, delay }}
-                />
+            {/* Replies carry markdown emphasis meant for the Streamlit app */}
+            {m.role === "assistant" ? m.content.replace(/\*/g, "") : m.content}
+          </p>
+        ))}
+        {isClarifying && <p className="self-start rounded-lg bg-canvas px-4 py-2.5 text-[15px] text-muted">Thinking…</p>}
+        {!hasUserMessage && (
+          <div className="mt-auto pt-4">
+            <p className="mb-2 text-sm text-muted">Try one of these</p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {EXAMPLES.map((text) => (
+                <button key={text} type="button" onClick={() => onSendMessage(text)} className="btn justify-start text-left">
+                  {text}
+                </button>
               ))}
             </div>
-          </motion.div>
+          </div>
         )}
-
-        <div ref={bottomRef} />
       </div>
 
-      {error && (
-        <p role="alert" style={{ fontSize: 13, color: "var(--danger)" }}>{error}</p>
-      )}
-
-      {/* Generate button */}
-      <AnimatePresence>
-        {hasUserMessage && (
-          <motion.button
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            type="button"
-            onClick={onGenerate}
+      <div className="flex flex-col gap-3 border-t border-line p-4">
+        {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+        <form onSubmit={submit} className="flex flex-wrap gap-2">
+          <input
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            aria-label="Describe the post you want"
+            placeholder="Describe the post you want…"
             disabled={isGenerating}
-            style={{
-              width: "100%", padding: "13px",
-              borderRadius: 12, border: "none",
-              background: isGenerating
-                ? "rgba(244,63,94,0.28)"
-                : "linear-gradient(135deg,#f43f5e,#a855f7)",
-              color: "white", fontWeight: 600, fontSize: 14,
-              cursor: isGenerating ? "not-allowed" : "pointer",
-              display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
-              boxShadow: isGenerating ? "none" : "0 4px 24px rgba(244,63,94,0.40)",
-              transition: "all 0.2s",
-              position: "relative", overflow: "hidden",
-            }}
-          >
-            {isGenerating && (
-              <motion.span
-                style={{
-                  position: "absolute", inset: 0,
-                  background: "linear-gradient(90deg,transparent 25%,rgba(255,255,255,0.1) 50%,transparent 75%)",
-                  backgroundSize: "200% 100%",
-                }}
-                animate={{ backgroundPosition: ["200% center", "-200% center"] }}
-                transition={{ duration: 1.5, repeat: Infinity }}
-              />
-            )}
-            <Zap size={16} />
-            {isGenerating ? progressLabel || "Generating…" : chatReady ? "Generate Now" : "Generate Now"}
-          </motion.button>
+            className="input min-w-0 flex-1 basis-56"
+          />
+          <button type="submit" disabled={busy || !input.trim()} className="btn">
+            <Send size={16} aria-hidden="true" /> Send
+          </button>
+          <VoiceRecorder onTranscript={onSendMessage} disabled={busy} />
+        </form>
+        {hasUserMessage && (
+          <button type="button" onClick={onGenerate} disabled={busy} className="btn btn-primary w-full">
+            <span aria-live="polite">{isGenerating ? progressLabel || "Generating…" : "Generate now"}</span>
+          </button>
         )}
-      </AnimatePresence>
-
-      {/* Input row */}
-      <div style={{ display: "flex", gap: 8 }}>
-        <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } }}
-          placeholder="Describe the content you want to create…"
-          disabled={isGenerating}
-          className="input"
-          style={{
-            flex: 1, borderRadius: 12, padding: "12px 16px", fontSize: 14,
-            opacity: isGenerating ? 0.5 : 1,
-          }}
-        />
-        <motion.button
-          type="button"
-          onClick={submit}
-          disabled={isGenerating || isClarifying || !input.trim()}
-          whileHover={{ scale: 1.03 }}
-          whileTap={{ scale: 0.97 }}
-          style={{
-            padding: "12px 18px", borderRadius: 12,
-            background: "linear-gradient(135deg,#f43f5e,#a855f7)",
-            border: "none", color: "white", cursor: "pointer",
-            display: "flex", alignItems: "center", gap: 6,
-            opacity: (isGenerating || isClarifying || !input.trim()) ? 0.4 : 1,
-            transition: "opacity 0.2s",
-          }}
-        >
-          <Send size={15} />
-        </motion.button>
       </div>
-    </motion.div>
+    </section>
   );
 }
