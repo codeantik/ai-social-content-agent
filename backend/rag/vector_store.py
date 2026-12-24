@@ -150,7 +150,8 @@ class FAISSVectorStoreProvider(VectorStoreProvider):
             return 0
 
         key = self._key(collection, org_id)
-        known_hashes = self._hashes.get(key, set())
+        existing = self._get_index(collection, org_id)  # also loads the saved hashes
+        known_hashes = set(self._hashes.get(key, set()))
 
         new_docs: list[Document] = []
         for doc in documents:
@@ -164,13 +165,12 @@ class FAISSVectorStoreProvider(VectorStoreProvider):
         if not new_docs:
             return 0
 
-        self._hashes[key] = known_hashes
-        existing = self._get_index(collection, org_id)
         if existing is not None:
             existing.add_documents(new_docs)
             self._indexes[key] = existing
         else:
             self._indexes[key] = FAISS.from_documents(new_docs, get_embeddings())
+        self._hashes[key] = known_hashes  # only once embedding succeeded, so failures can retry
 
         self._save(collection, org_id)
         return len(new_docs)
@@ -188,11 +188,12 @@ class FAISSVectorStoreProvider(VectorStoreProvider):
             return []
         try:
             # Over-fetch then threshold so we always return up to k useful results
-            raw = index.similarity_search_with_relevance_scores(query, k=k * 3)
+            raw = index.similarity_search_with_score(query, k=k * 3)
+            # FAISS returns squared L2 distance; for unit vectors cosine = 1 - d/2
             results = [
-                (doc, float(score))
-                for doc, score in raw
-                if float(score) >= score_threshold
+                (doc, 1 - float(dist) / 2)
+                for doc, dist in raw
+                if 1 - float(dist) / 2 >= score_threshold
             ]
             results.sort(key=lambda x: x[1], reverse=True)
             return results[:k]

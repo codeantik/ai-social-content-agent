@@ -3,6 +3,7 @@ Ingest documents from all knowledge sources into the vector store.
 
 Knowledge sources:
   website         — scraped org pages (chunked 600/60)
+  document        — uploaded brand guidelines / past content (chunked 800/80)
   web_search      — Tavily search result snippets (one doc each)
   conversations   — user/assistant turn pairs (one doc each)
   generated_content — finalized posts (one doc each)
@@ -215,7 +216,8 @@ def ingest_plain_text(
         base_meta.update(metadata)
 
     docs = _chunk(text, base_meta)
-    added = vs.add_documents("website", org_id, docs)
+    # Own collection, so re-indexing the website never deletes uploads
+    added = vs.add_documents("document", org_id, docs)
 
     if db_store and added > 0:
         db_store.upsert_knowledge_source(

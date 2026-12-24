@@ -61,7 +61,7 @@ async def on_message(message: cl.Message) -> None:
 
     session_id = cl.user_session.get("session_id")
     state = AgentState(
-        original_query=message.content,
+        original_query=history[0]["content"],
         clarification_context=result["summary"],
         session_id=session_id,
         user_id=session_id,
@@ -74,11 +74,12 @@ async def on_message(message: cl.Message) -> None:
     final_state = state
     for update in graph.stream(state, stream_mode="updates"):
         for node_name, new_state in update.items():
-            final_state = new_state
+            final_state = AgentState.model_validate(new_state)
             progress.content = _STEP_LABELS.get(node_name, node_name)
             await progress.update()
 
     await progress.remove()
+    cl.user_session.set("history", [])  # the next message starts a new post
 
     elements = []
     if final_state.image_bytes:

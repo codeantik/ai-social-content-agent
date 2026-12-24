@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { transcribe } from "@/lib/api";
 import { Mic, Square, Loader2 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -21,6 +21,9 @@ export function VoiceRecorder({ onTranscript, disabled }: Props) {
   const [error, setError] = useState<string | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  // Messages may be sent while recording; the callback captured at start would drop them.
+  const onTranscriptRef = useRef(onTranscript);
+  useEffect(() => { onTranscriptRef.current = onTranscript; }, [onTranscript]);
 
   async function start() {
     setError(null);
@@ -37,7 +40,7 @@ export function VoiceRecorder({ onTranscript, disabled }: Props) {
         setBusy(true);
         try {
           const { text } = await transcribe(blob, actualMime);
-          if (text) onTranscript(text);
+          if (text) onTranscriptRef.current(text);
         } catch (err) {
           setError(err instanceof Error ? err.message : "Transcription failed");
         } finally {
@@ -62,7 +65,7 @@ export function VoiceRecorder({ onTranscript, disabled }: Props) {
       <motion.button
         type="button"
         onClick={recording ? stop : start}
-        disabled={disabled || busy}
+        disabled={(disabled && !recording) || busy}
         whileHover={{ scale: 1.02 }}
         whileTap={{ scale: 0.97 }}
         className={`relative flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition-all disabled:opacity-50 ${

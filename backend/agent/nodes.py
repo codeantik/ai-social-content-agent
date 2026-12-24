@@ -2,6 +2,7 @@
 
 import base64
 import io
+import os
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -10,7 +11,7 @@ from typing import TYPE_CHECKING
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 from openai import OpenAI
-from PIL import Image
+from PIL import Image, ImageOps
 
 from agent.state import AgentState
 from agent.tools import scrape_org_website, tavily_search, tavily_search_structured
@@ -24,13 +25,14 @@ _MAX_IMAGE_SIDE = 1080
 
 def _strip_markdown(text: str) -> str:
     """Remove markdown formatting artifacts that make content look AI-generated."""
-    text = re.sub(r"\*\*(.+?)\*\*", r"\1", text, flags=re.DOTALL)
-    text = re.sub(r"\*(.+?)\*", r"\1", text, flags=re.DOTALL)
-    text = re.sub(r"__(.+?)__", r"\1", text, flags=re.DOTALL)
-    text = re.sub(r"_(.+?)_", r"\1", text, flags=re.DOTALL)
+    # Emphasis must hug whole words, so URLs, #snake_case tags and "5*" survive.
+    text = re.sub(r"\*\*(?=\S)(.+?)(?<=\S)\*\*", r"\1", text)
+    text = re.sub(r"(?<![\w*])\*(?=\S)([^*\n]+)(?<=\S)\*(?![\w*])", r"\1", text)
+    text = re.sub(r"(?<![\w/])__(?=\S)(.+?)(?<=\S)__(?!\w)", r"\1", text)
+    text = re.sub(r"(?<![\w/])_(?=\S)(.+?)(?<=\S)_(?!\w)", r"\1", text)
     text = re.sub(r"^#{1,6}\s+", "", text, flags=re.MULTILINE)
-    text = re.sub(r"^\s*[-*•]\s+", "", text, flags=re.MULTILINE)
-    text = re.sub(r"^\s*\d+\.\s+", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^[ \t]*[-*•][ \t]+", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^[ \t]*\d{1,2}\.[ \t]+", "", text, flags=re.MULTILINE)
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
 
@@ -63,6 +65,12 @@ def _img_client() -> OpenAI:
 # ---------------------------------------------------------------------------
 # RAG node 1 — load conversation history from DB
 # ---------------------------------------------------------------------------
+
+def _has_org(state: AgentState) -> bool:
+    """Without an org every visitor shares the "default" collection, so nothing
+    a visitor wrote may be stored in or read from it."""
+    return bool(state.org_id or os.getenv("SQL_COMMUNITY_ID"))
+
 
 def load_session_data(state: AgentState, db_store: "DBStore") -> AgentState:
     """Load the last 10 conversation turns from SQLite into state."""
@@ -123,7 +131,7 @@ def trigger_background_website_indexing(
         return  # already running
 
     vs = get_vector_store()
-    already = vs.collection_has_docs("website", state.org_id) or db_store.knowledge_exists(state.org_id)
+    already = vs.collection_has_docs("website", state.org_id) or db_store.website_indexed(state.org_id)
     if already:
         return
 
@@ -172,8 +180,10 @@ def retrieve_rag_context(state: AgentState) -> AgentState:
         context_block, sources = retrieve_all_context(
             query=state.original_query,
             org_id=effective_org,
+            include_history=_has_org(state),
         )
         return state.model_copy(update={
+            "knowledge_built": "=== WEBSITE KNOWLEDGE ===" in context_block,
             "retrieved_context": context_block,
             "retrieval_sources": sources,
         })
@@ -189,13 +199,13 @@ def retrieve_rag_context(state: AgentState) -> AgentState:
 def gather_context(state: AgentState) -> AgentState:
     """
     Run live web search and (if knowledge_built is False) a quick org page scrape.
-    When RAG has already populated retrieved_context, this supplements rather
+    When RAG has already retrieved org knowledge, this supplements rather
     than replaces it — both run in parallel via ThreadPoolExecutor.
     """
     with ThreadPoolExecutor(max_workers=2) as exe:
-        # Quick single-page scrape as live fallback (only when no RAG org context)
+        # Quick single-page scrape as live fallback (only when RAG found no org knowledge)
         org_fut = None
-        if state.org_website and not state.knowledge_built and not state.retrieved_context:
+        if state.org_website and not state.knowledge_built:
             org_fut = exe.submit(scrape_org_website, state.org_website, 4000)
 
         # Web search always runs for fresh inspiration
@@ -237,7 +247,7 @@ def _build_content_messages(state: AgentState) -> list:
 
     # Legacy org context (fallback when RAG has nothing yet)
     org_block = ""
-    if state.org_context and not state.retrieved_context:
+    if state.org_context and not state.org_context.startswith("["):
         org_block = (
             "\n\nORGANIZATION CONTEXT — scraped from the org's public page. "
             "Ground the new content in this context, matching the established "
@@ -351,7 +361,7 @@ def save_session_data(state: AgentState, db_store: "DBStore") -> AgentState:
         print(f"[save_session_data] Content DB save failed: {exc}")
 
     # Embed conversation turn into vector store
-    if state.session_id and state.original_query:
+    if _has_org(state) and state.session_id and state.original_query:
         try:
             ingest_conversation_turn(
                 session_id=state.session_id,
@@ -363,7 +373,7 @@ def save_session_data(state: AgentState, db_store: "DBStore") -> AgentState:
             print(f"[save_session_data] Conversation embedding failed: {exc}")
 
     # Embed generated content into vector store
-    if content_id:
+    if _has_org(state) and content_id:
         try:
             ingest_generated_content(
                 content_id=content_id,
@@ -446,8 +456,9 @@ def optimize_image(state: AgentState) -> AgentState:
     if not raw:
         return state
     try:
-        img = Image.open(io.BytesIO(raw))
-        img = img.convert("RGB")
+        img = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGBA")
+        # Flatten transparency onto white; convert("RGB") alone turns it black.
+        img = Image.alpha_composite(Image.new("RGBA", img.size, "white"), img).convert("RGB")
         img.thumbnail((_MAX_IMAGE_SIDE, _MAX_IMAGE_SIDE), Image.LANCZOS)
         buf = io.BytesIO()
         img.save(buf, format="PNG", optimize=True)

@@ -39,7 +39,7 @@ def scrape_website(url: str, max_pages: int = _MAX_PAGES_DEFAULT) -> list[Scrape
     Crawl a website starting from url, following internal links breadth-first.
     Each URL is fetched exactly once. Returns up to max_pages of cleaned text.
     """
-    base_domain = urlparse(url).netloc
+    base_domain = _domain(url)
     visited: set[str] = set()
     queue: list[str] = [_normalize(url)]
     pages: list[ScrapedPage] = []
@@ -90,7 +90,7 @@ def _fetch_parse_and_discover(
         title = _extract_title(soup, url)
 
         # Collect internal links before stripping nav/footer tags
-        links = _extract_links(soup, url, base_domain)
+        links = _extract_links(soup, str(resp.url), base_domain)
 
         for tag in soup(["script", "style", "nav", "footer", "header", "aside", "form", "noscript"]):
             tag.decompose()
@@ -114,7 +114,7 @@ def _extract_links(soup: BeautifulSoup, base_url: str, base_domain: str) -> list
         full = _normalize(urljoin(base_url, a["href"]))
         parsed = urlparse(full)
         if (
-            parsed.netloc == base_domain
+            _domain(full) == base_domain
             and parsed.scheme in ("http", "https")
             and not _is_resource(full)
         ):
@@ -129,6 +129,10 @@ def _extract_title(soup: BeautifulSoup, fallback: str) -> str:
     if h1:
         return h1.get_text(strip=True)
     return fallback
+
+
+def _domain(url: str) -> str:
+    return urlparse(url).netloc.lower().removeprefix("www.")
 
 
 def _normalize(url: str) -> str:

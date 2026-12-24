@@ -1,8 +1,8 @@
 """
-Retrieve relevant context from the vector store across all four knowledge collections.
+Retrieve relevant context from the vector store across all knowledge collections.
 
 Retrieval strategy:
-  website           — top 5 chunks (primary org knowledge)
+  website, document — top 5 chunks combined (primary org knowledge)
   web_search        — top 3 chunks (fresh external context)
   conversations     — top 3 chunks (prior session context)
   generated_content — top 3 chunks (style/voice examples)
@@ -16,7 +16,7 @@ production pgvector implementation so the prompt stays unchanged on migration.
 from langchain_core.documents import Document
 from rag.vector_store import get_vector_store
 
-# FAISS relevance scores are cosine-similarity mapped to [0, 1].
+# Scores are cosine similarity in both the FAISS and PG stores.
 # 0.45 is conservative — increase if you observe irrelevant chunks.
 _SCORE_THRESHOLD = 0.45
 
@@ -30,18 +30,26 @@ def retrieve_all_context(
     query: str,
     org_id: str,
     score_threshold: float = _SCORE_THRESHOLD,
+    include_history: bool = True,
 ) -> tuple[str, list[str]]:
     """
-    Query all four collections and build a structured context block.
+    Query the collections and build a structured context block.
+    include_history=False skips past conversations and posts.
     Returns (context_block: str, sources: list[str]).
     Gracefully returns ("", []) if the vector store is empty.
     """
     vs = get_vector_store()
 
-    website = _search(vs, "website", org_id, query, _TOP_WEBSITE, score_threshold)
+    website = [
+        hit for collection in ("website", "document")
+        for hit in _search(vs, collection, org_id, query, _TOP_WEBSITE, score_threshold)
+    ]
+    website = sorted(website, key=lambda hit: hit[1], reverse=True)[:_TOP_WEBSITE]
     web_search = _search(vs, "web_search", org_id, query, _TOP_WEB_SEARCH, score_threshold)
-    conversations = _search(vs, "conversations", org_id, query, _TOP_CONVERSATIONS, score_threshold)
-    generated = _search(vs, "generated_content", org_id, query, _TOP_GENERATED, score_threshold)
+    conversations = generated = []
+    if include_history:
+        conversations = _search(vs, "conversations", org_id, query, _TOP_CONVERSATIONS, score_threshold)
+        generated = _search(vs, "generated_content", org_id, query, _TOP_GENERATED, score_threshold)
 
     sections: list[str] = []
     sources: list[str] = []

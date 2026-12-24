@@ -1,7 +1,7 @@
 "use client";
 
-import { Suspense, useEffect } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { Loader2 } from "lucide-react";
 
@@ -9,9 +9,9 @@ const LI_STORAGE_KEY = "content-agent:li-oauth";
 
 function LinkedInCallback() {
   const router = useRouter();
-  const params = useSearchParams();
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.hash.slice(1));
     const token = params.get("token");
     const error = params.get("error");
 
@@ -21,7 +21,7 @@ function LinkedInCallback() {
       localStorage.setItem(LI_STORAGE_KEY, JSON.stringify({ token }));
     }
     router.replace("/");
-  }, [params, router]);
+  }, [router]);
 
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 10, padding: 24 }}>
@@ -34,9 +34,7 @@ function LinkedInCallback() {
 export default function LinkedInCallbackPage() {
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-      <Suspense>
-        <LinkedInCallback />
-      </Suspense>
+      <LinkedInCallback />
     </motion.div>
   );
 }

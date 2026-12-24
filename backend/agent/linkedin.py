@@ -1,4 +1,5 @@
 import os
+import re
 import httpx
 from urllib.parse import urlencode
 from typing import Optional
@@ -99,6 +100,12 @@ def _upload_image(org_urn: str, access_token: str, image_bytes: bytes) -> str:
         return image_urn
 
 
+def _escape(text: str) -> str:
+    """Escape LinkedIn's "little text" reserved characters, which otherwise cut the post short.
+    '#' is left alone so hashtags keep working."""
+    return re.sub(r"([\\|{}@\[\]()<>*_~])", r"\\\1", text)
+
+
 def post_to_organization(
     org_urn: str,
     access_token: str,
@@ -108,7 +115,7 @@ def post_to_organization(
     """Post to a LinkedIn organization page. Returns the created post URN."""
     body = {
         "author": org_urn,
-        "commentary": message,
+        "commentary": _escape(message),
         "visibility": "PUBLIC",
         "distribution": {
             "feedDistribution": "MAIN_FEED",

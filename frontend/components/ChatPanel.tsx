@@ -23,6 +23,7 @@ type Props = {
   isClarifying: boolean;
   isGenerating: boolean;
   progressLabel: string | null;
+  error: string | null;
 };
 
 export function ChatPanel({
@@ -33,6 +34,7 @@ export function ChatPanel({
   isClarifying,
   isGenerating,
   progressLabel,
+  error,
 }: Props) {
   const [input, setInput] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -161,6 +163,10 @@ export function ChatPanel({
 
         <div ref={bottomRef} />
       </div>
+
+      {error && (
+        <p role="alert" style={{ fontSize: 13, color: "var(--danger)" }}>{error}</p>
+      )}
 
       {/* Generate button */}
       <AnimatePresence>

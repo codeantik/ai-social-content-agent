@@ -31,8 +31,10 @@ def facebook_login() -> RedirectResponse:
 
 
 @router.get("/auth/facebook/callback")
-def facebook_callback(code: str, state: str = "") -> RedirectResponse:
+def facebook_callback(code: str = "", error: str = "", error_description: str = "") -> RedirectResponse:
     try:
+        if not code:
+            raise Exception(error_description or error or "Facebook did not return a login code")
         short = exchange_code_for_token(code, _APP_ID, _APP_SECRET, _REDIRECT_URI)
         long_lived = get_long_lived_token(short, _APP_ID, _APP_SECRET)
         token = long_lived or short
@@ -40,7 +42,8 @@ def facebook_callback(code: str, state: str = "") -> RedirectResponse:
         query = urlencode({"token": token, "pages": json.dumps(pages)})
     except Exception as exc:
         query = urlencode({"error": str(exc)})
-    return RedirectResponse(f"{_WEB_BASE_URL}/auth/facebook?{query}")
+    # Fragment, not query string: keeps the token out of server and proxy logs
+    return RedirectResponse(f"{_WEB_BASE_URL}/auth/facebook#{query}")
 
 
 @router.get("/facebook/pages", response_model=list[dict])

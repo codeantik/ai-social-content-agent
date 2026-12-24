@@ -1,7 +1,5 @@
 """POST /transcribe — Whisper transcription, multipart audio upload."""
 
-import tempfile
-
 from fastapi import APIRouter, File, UploadFile
 from openai import OpenAI
 from pydantic import BaseModel
@@ -33,12 +31,9 @@ _MIME_TO_EXT = {
 
 
 @router.post("/transcribe", response_model=TranscribeResponse)
-async def transcribe(audio: UploadFile = File(...)) -> TranscribeResponse:
-    data = await audio.read()
-    suffix = _MIME_TO_EXT.get(audio.content_type or "", ".webm")
-    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
-        tmp.write(data)
-        tmp_path = tmp.name
-    with open(tmp_path, "rb") as f:
-        text = _get_client().audio.transcriptions.create(model="whisper-1", file=f).text.strip()
+def transcribe(audio: UploadFile = File(...)) -> TranscribeResponse:
+    data = audio.file.read()
+    mime = (audio.content_type or "").split(";")[0]  # browsers append ";codecs=..."
+    file = (f"audio{_MIME_TO_EXT.get(mime, '.webm')}", data)
+    text = _get_client().audio.transcriptions.create(model="whisper-1", file=file).text.strip()
     return TranscribeResponse(text=text)
