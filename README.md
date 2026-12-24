@@ -1,220 +1,117 @@
-# Content Creator Agentic AI
+# AI Social Content Agent
 
-A Streamlit-based AI agent that generates professional content (text + image) for nonprofits and associations. Built with LangGraph, LangChain, and OpenAI — with LangSmith observability built in.
+A chat-first agent that turns a short brief or a voice note into a finished social post: a caption and an image for LinkedIn, Facebook or Instagram. It is built for nonprofits, associations and companies running social-good campaigns.
 
----
+![The chat screen, with image, voice, Facebook and LinkedIn panels on the left](docs/screenshot.jpg)
 
-## Screenshot
+## What it does
 
-<!-- Add a screenshot of the app here -->
-<!-- To add: take a screenshot, save it as docs/screenshot.png, then replace the line below -->
-![alt text](image.png)
+- **Asks before it writes.** If the brief is missing something important, such as the platform, it asks one short question first.
+- **Listens.** Record a voice note and it is transcribed straight into the chat.
+- **Looks things up.** Every post is written with fresh web results. Give it the organisation's website and it also learns from those pages.
+- **Handles the image.** Upload your own or have one generated. An uploaded picture always wins, and either is resized for social media.
+- **Takes edits.** Change the draft by hand, or ask for changes in chat.
+- **Publishes.** Post to a connected Facebook Page or LinkedIn organisation page.
 
----
+## How it works
 
-## Features
-
-- **Multimodal input** — type your request or click the inline mic button to speak; voice is transcribed via Whisper and placed directly in the query box
-- **Query refinement** — automatically sharpens your raw query before generation
-- **Web search inspiration** — pulls in relevant context via Tavily search
-- **Org context** — scrapes your organization's website to match tone and mission
-- **Evaluation loop** — a judge LLM validates the output; retries up to 3 times if it fails
-- **Image generation** — optional `gpt-image-1-mini` image, optimized for social media (Instagram, LinkedIn, Facebook)
-- **Streaming output** — content streams character-by-character for a smooth UX
-- **IP-based rate limiting** — 3 generations per IP per day with a graceful reset message
-- **LangSmith observability** — every agent run is traced with per-node latency, token usage, and run metadata
-
----
-
-## Agent Flow
-
-```
-User Input (text / voice via mic)
-        │
-        ▼
-  Gather Context
-  (Tavily web search + org website scrape)
-        │
-        ▼
-  Query Refinement LLM  ◄──────────────────┐
-  (gpt-4o-mini)                             │
-        │                                   │ FAIL (max 3 retries)
-        ▼                                   │
-  Build Dynamic Prompt                      │
-  (pure Python — no LLM)                   │
-        │                                   │
-        ▼                                   │
-  Content Generation LLM                   │
-  (gpt-4o)                                 │
-        │                                   │
-        ▼                                   │
-  Evaluator LLM ──────────────────────────►┘
-  (gpt-4o-mini · structured output)
-        │ PASS
-        ▼
-  Generate Image? (yes/no)
-        │ YES                      NO
-        ▼                           ▼
-  Image Prompt LLM             Finalize
-  (gpt-4o-mini)
-        │
-        ▼
-  Image Optimizer LLM
-  (gpt-4o-mini)
-        │
-        ▼
-  gpt-image-1-mini Image Generation
-        │
-        ▼
-  Response (content + image)
+```mermaid
+flowchart TD
+    A[Brief or voice note] --> B{Clear enough?}
+    B -- no --> Q[Ask one question] --> A
+    B -- yes --> C[Load the conversation]
+    C --> D[Index the organisation's website in the background]
+    D --> E[Search the web and store the results]
+    E --> F[Retrieve relevant knowledge]
+    F --> G[Write the caption]
+    G --> H{Image?}
+    H -- uploaded --> K[Resize]
+    H -- generate --> I[Write an image prompt] --> J[Generate] --> K
+    H -- none --> L[Finished post]
+    K --> L
 ```
 
----
+The steps after the brief are a LangGraph workflow ([`backend/agent/graph.py`](backend/agent/graph.py)). FastAPI streams each step to the browser as it runs, using server-sent events.
 
-## Tech Stack
+Retrieval covers four kinds of knowledge: the organisation's website, web results, earlier conversations and earlier posts. Website indexing never holds up a post. It reads up to 20 pages in the background, and the first request falls back to a quick read of the main page.
 
-| Layer | Technology |
+## Tech stack
+
+| Part | Built with |
 |---|---|
-| UI | Streamlit `>=1.37` |
-| Agent Orchestration | LangGraph |
-| LLM Abstraction | LangChain (`ChatOpenAI`) |
-| Content Generation | OpenAI `gpt-4o` |
-| Refinement / Evaluation / Image Prompts | OpenAI `gpt-4o-mini` |
-| Image Generation | OpenAI `gpt-image-1-mini` |
-| Speech-to-Text | OpenAI Whisper (`whisper-1`) |
-| Web Search | Tavily Search API |
-| Org Website Scraping | BeautifulSoup + httpx |
-| Observability | LangSmith |
-| Rate Limiting | IP-based · file-backed (`data/usage.json`) |
+| Web app | Next.js 16, React 19, TypeScript, Tailwind CSS, TanStack Query, Three.js |
+| API | FastAPI, server-sent events |
+| Agent | LangGraph, LangChain |
+| Writing | `gpt-5.4` |
+| Questions, edits and image prompts | `gpt-5.4-mini` |
+| Images | `gpt-image-2` |
+| Voice | `whisper-1` |
+| Search | Tavily |
+| Knowledge | `text-embedding-3-small` with FAISS, or PostgreSQL with pgvector |
+| Tracing | LangSmith (optional) |
 
----
+## Run it locally
 
-## Project Structure
-
-```
-content-creation-ai-agent/
-├── backend/
-│   ├── app.py              # Streamlit UI entry point
-│   ├── requirements.txt
-│   ├── .env                # API keys — git-ignored
-│   ├── .env.example        # Template for environment variables
-│   └── agent/
-│       ├── __init__.py
-│       ├── state.py        # AgentState Pydantic model
-│       ├── graph.py        # LangGraph workflow + conditional edges
-│       ├── nodes.py        # One ChatOpenAI-based function per agent node
-│       ├── tools.py        # Tavily search + BeautifulSoup scraper
-│       └── usage.py        # IP-based daily generation limit tracker
-├── frontend/                # Next.js frontend
-└── .gitignore
-```
-
----
-
-## Setup
-
-### 1. Clone and install dependencies
+You need Python 3.11+, Node.js 20.9+, an [OpenAI](https://platform.openai.com/api-keys) key and a [Tavily](https://app.tavily.com) key.
 
 ```bash
-git clone <repo-url>
-cd content-creation-ai-agent/backend
+git clone https://github.com/codeantik/ai-social-content-agent.git
+cd ai-social-content-agent
+```
+
+**API**, at http://localhost:8000:
+
+```bash
+cd backend
+python -m venv .venv
+source .venv/bin/activate    # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+cp .env.example .env         # then edit it, see below
+uvicorn api.main:app --reload
 ```
 
-### 2. Configure environment variables
+In `.env`, fill in `OPENAI_API_KEY` and `TAVILY_API_KEY`. **Remove or comment out the `SQL_DB_*` lines** unless you have your own PostgreSQL database: when they are set, the agent uses that database instead of local FAISS. Set `LANGCHAIN_TRACING_V2=false` if you don't use LangSmith.
 
-Copy `.env.example` to `.env` and fill in your keys:
+**Web app**, at http://localhost:3000, in a second terminal:
 
 ```bash
-cp .env.example .env
+cd frontend
+npm install
+cp .env.local.example .env.local
+npm run dev
 ```
 
-```env
-# Required
-OPENAI_API_KEY=sk-...
-TAVILY_API_KEY=tvly-...
+### Settings
 
-# Optional — daily generation cap per IP (default: 3)
-DAILY_GENERATION_LIMIT=3
+| Variable | Where | Purpose |
+|---|---|---|
+| `OPENAI_API_KEY`, `TAVILY_API_KEY` | `backend/.env` | Required |
+| `WEB_BASE_URL` | `backend/.env` | Address of the web app, for CORS and sign-in redirects |
+| `RATE_LIMIT_ENABLED` | `backend/.env` | `true` turns on the daily limit per IP address. Off by default |
+| `DAILY_GENERATION_LIMIT` | `backend/.env` | Posts per day when the limit is on. Default 3 |
+| `FACEBOOK_*`, `LINKEDIN_*` | `backend/.env` | Publishing. The comments in `.env.example` explain the setup |
+| `SQL_DB_*` | `backend/.env` | PostgreSQL instead of FAISS |
+| `NEXT_PUBLIC_API_BASE_URL` | `frontend/.env.local` | Address of the API |
+| `NEXT_PUBLIC_FACEBOOK_ENABLED`, `NEXT_PUBLIC_LINKEDIN_ENABLED` | `frontend/.env.local` | `true` shows the publishing panels |
 
-# LangSmith observability (optional but recommended)
-LANGCHAIN_TRACING_V2=true
-LANGCHAIN_ENDPOINT=https://api.smith.langchain.com
-LANGCHAIN_API_KEY=ls__...
-LANGCHAIN_PROJECT=content-creator-ai-agent
-```
-
-| Key | Where to get it |
-|---|---|
-| `OPENAI_API_KEY` | [platform.openai.com/api-keys](https://platform.openai.com/api-keys) |
-| `TAVILY_API_KEY` | [app.tavily.com](https://app.tavily.com) — free tier available |
-| `LANGCHAIN_API_KEY` | [smith.langchain.com](https://smith.langchain.com) → Settings → API Keys |
-
-### 3. Run the app
-
-```bash
-streamlit run app.py
-```
-
-The app opens at `http://localhost:8501`.
-
----
-
-## Usage
-
-1. **Optionally** paste your organization's website URL in the sidebar for tone/context matching.
-2. **Toggle image generation** if you want an AI-generated image alongside the content.
-3. **Type your request** in the query box, or **click the 🎙️ mic button** (bottom-left of the box) to speak — your words are transcribed and placed in the box automatically.
-4. Click **Generate Content** and watch the agent work step by step.
-5. Edit or copy the streamed output; download the image if one was generated.
-
-### Example prompts
+## Project layout
 
 ```
-Write a LinkedIn post announcing our annual fundraising gala for animal rescue,
-targeting donors aged 30-50.
-
-Write an Instagram caption about our upcoming community clean-up event
-for our environmental nonprofit.
-
-Create a Facebook post celebrating 10 years of our youth mentorship program.
+backend/
+  agent/          LangGraph workflow, chat, Facebook and LinkedIn clients
+  api/            FastAPI routes
+  rag/            chunking, embeddings, FAISS and pgvector stores
+  scraper/        website reader
+  db/             conversation history and organisation profiles
+  app.py          the original Streamlit interface
+  chainlit_app/   debug interface for working on the agent
+frontend/         Next.js web app
 ```
 
----
+Two other interfaces run the same agent, from `backend/`: `streamlit run app.py` and `chainlit run chainlit_app/main.py`.
 
-## Rate Limiting
+## Current limits
 
-Each visitor is identified by their IP address. The daily generation cap defaults to **3 per day** and resets at midnight. When the limit is reached the app shows a friendly message with the exact reset time. Change the cap via `DAILY_GENERATION_LIMIT` in `.env`.
-
----
-
-## Observability (LangSmith)
-
-When `LANGCHAIN_TRACING_V2=true` is set, every agent run is automatically traced in LangSmith. Each trace includes:
-
-- Full node-by-node breakdown (Gather Context → Refine → Generate → Evaluate → Image)
-- Token counts and latency per node
-- Run metadata: user IP, query preview, image flag, org context flag
-- Tags: `content-agent`, `streamlit`
-
----
-
-## Non-Functional Behaviour
-
-| Concern | Behaviour |
-|---|---|
-| **Latency** | 5–10 s (text only) · 15–25 s (with image) |
-| **Streaming** | Content renders character-by-character |
-| **Timeout** | 120 s hard limit with graceful error message |
-| **Retry loop** | Evaluator retries up to 3 times; best result returned on max-retry |
-| **Guardrails** | OpenAI content policy enforced at the API level |
-| **Voice input** | Browser mic via `streamlit-mic-recorder`; Whisper transcription |
-
----
-
-## Out of Scope (future work)
-
-- RAG / vector database for storing and reusing past content
-- User authentication and persistent session history
-- Direct social media publishing integration
-- Multi-language support
+- The web app has no field for an organisation's website yet, so website knowledge and document uploads are only available through the API and the Streamlit interface.
+- Instagram posts are written but not published. Publishing covers Facebook and LinkedIn.
+- There are no user accounts and no automated tests.
